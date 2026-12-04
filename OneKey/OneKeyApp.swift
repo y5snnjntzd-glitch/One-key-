@@ -58,6 +58,7 @@ enum Vault {
 }
 
 struct HomeView: View {
+    @StateObject private var watchSync = PhoneWatchSync.shared
     @State private var passes: [QRPass] = []
     @State private var ready = false
     @State private var showAdd = false
@@ -86,16 +87,20 @@ struct HomeView: View {
                     Button { showAdd = true } label: {
                         Label("Добавить QR-пропуск", systemImage: "plus.circle.fill").frame(maxWidth: .infinity).padding(8)
                     }.buttonStyle(.borderedProminent).disabled(!ready)
-                    Text("Версия 0.1 • Только QR. Метро, домофоны, Bluetooth и Apple Watch ещё не подключены.").font(.footnote).foregroundStyle(.secondary)
+                    Text(watchSync.status).font(.footnote).foregroundStyle(.secondary)
+                    Button { watchSync.publish(passes) } label: { Label("Синхронизировать часы", systemImage: "applewatch") }.disabled(!ready)
+                    NavigationLink { BLEView() } label: { Label("Bluetooth", systemImage: "antenna.radiowaves.left.and.right") }
+                    NavigationLink { NFCView() } label: { Label("NFC", systemImage: "wave.3.right.circle") }
+                    Text("Версия 0.2 • QR, синхронизация часов, поиск BLE. Протоколы замков не настроены.").font(.footnote).foregroundStyle(.secondary)
                 }.padding()
             }.navigationTitle("OneKey")
             .sheet(isPresented: $showAdd) { AddPassView { pass in commit(passes + [pass]) } }
             .fullScreenCover(item: $selected) { QRScreen(pass: $0) }
-            .task { guard !ready else { return }; do { passes = try Vault.load(); ready = true } catch { errorMessage = "Не удалось открыть хранилище. Перезапустите приложение." } }
+            .task { guard !ready else { return }; do { passes = try Vault.load(); ready = true; watchSync.publish(passes) } catch { errorMessage = "Не удалось открыть хранилище. Перезапустите приложение." } }
             .alert("OneKey", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) { Button("OK") { errorMessage = nil } } message: { Text(errorMessage ?? "") }
         }
     }
-    private func commit(_ newPasses: [QRPass]) { do { try Vault.save(newPasses); passes = newPasses } catch { errorMessage = "Не удалось сохранить изменения." } }
+    private func commit(_ newPasses: [QRPass]) { do { try Vault.save(newPasses); passes = newPasses; watchSync.publish(newPasses) } catch { errorMessage = "Не удалось сохранить изменения." } }
 }
 
 struct AddPassView: View {
