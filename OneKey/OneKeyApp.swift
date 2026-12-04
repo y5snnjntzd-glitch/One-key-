@@ -90,8 +90,9 @@ struct HomeView: View {
                     Text(watchSync.status).font(.footnote).foregroundStyle(.secondary)
                     Button { watchSync.publish(passes) } label: { Label("Синхронизировать часы", systemImage: "applewatch") }.disabled(!ready)
                     NavigationLink { BLEView() } label: { Label("Bluetooth", systemImage: "antenna.radiowaves.left.and.right") }
+                    NavigationLink { DigitalAccessView() } label: { Label("Цифровой доступ", systemImage: "key.horizontal") }
                     NavigationLink { NFCView() } label: { Label("NFC", systemImage: "wave.3.right.circle") }
-                    Text("Версия 0.2 • QR, синхронизация часов, поиск BLE. Протоколы замков не настроены.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Версия 0.3 • QR, часы, BLE и тестовый цифровой доступ. Реальные замки пока не подключены.").font(.footnote).foregroundStyle(.secondary)
                 }.padding()
             }.navigationTitle("OneKey")
             .sheet(isPresented: $showAdd) { AddPassView { pass in commit(passes + [pass]) } }
