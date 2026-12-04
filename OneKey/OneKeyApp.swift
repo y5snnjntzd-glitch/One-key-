@@ -7,6 +7,7 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import PhotosUI
 import Security
+import CoreLocation
 
 @main struct OneKeyApp: App {
     var body: some Scene { WindowGroup { HomeView() } }
@@ -28,6 +29,9 @@ struct QRPass: Codable, Identifiable {
     var kind: PassKind
     var payload: String
     var demo = false
+    var favorite: Bool? = nil
+    var latitude: Double? = nil
+    var longitude: Double? = nil
 }
 
 // Local-only Keychain storage. No network, no third-party SDKs.
@@ -61,16 +65,46 @@ struct HomeView: View {
     @StateObject private var watchSync = PhoneWatchSync.shared
     @State private var passes: [QRPass] = []
     @State private var ready = false
+    @StateObject private var locator = PassLocator()
+    @State private var search = ""
+    @State private var editing: QRPass?
     @State private var showAdd = false
     @State private var selected: QRPass?
     @State private var errorMessage: String?
+    private var ordered: [QRPass] {
+        passes.sorted { a, b in
+            if (a.favorite == true) != (b.favorite == true) { return a.favorite == true }
+            return a.title.localizedStandardCompare(b.title) == .orderedAscending
+        }
+    }
+    private var visible: [QRPass] {
+        search.isEmpty ? ordered : ordered.filter { $0.title.localizedCaseInsensitiveContains(search) || $0.kind.rawValue.localizedCaseInsensitiveContains(search) }
+    }
+    private var nearby: QRPass? {
+        guard let current = locator.location, current.horizontalAccuracy >= 0, current.horizontalAccuracy <= 150 else { return nil }
+        let candidates = passes.compactMap { pass -> (QRPass, Double)? in
+            guard !pass.demo, let lat = pass.latitude, let lon = pass.longitude else { return nil }
+            let distance = current.distance(from: CLLocation(latitude: lat, longitude: lon))
+            return distance <= 150 ? (pass, distance) : nil
+        }
+        return candidates.min { $0.1 < $1.1 }?.0
+    }
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Всё нужное — под рукой.").font(.subheadline).foregroundStyle(.secondary)
                     if passes.isEmpty { ContentUnavailableView("Нет пропусков", systemImage: "qrcode", description: Text("Добавьте собственный QR-код.")) }
-                    ForEach(passes) { pass in
+                    if let nearby {
+                        Button { selected = nearby } label: {
+                            Label("Рядом: " + nearby.title, systemImage: "location.fill").frame(maxWidth: .infinity)
+                        }.buttonStyle(.borderedProminent).tint(.teal)
+                    }
+                    if passes.contains(where: { $0.latitude != nil }) {
+                        Button("Найти ближайший пропуск") { locator.request() }.disabled(locator.busy)
+                        if !locator.status.isEmpty { Text(locator.status).font(.caption).foregroundStyle(.secondary) }
+                    }
+                    ForEach(visible) { pass in
                         Button { selected = pass } label: {
                             HStack(spacing: 16) {
                                 Image(systemName: pass.kind.icon).font(.title2).frame(width: 50, height: 50).background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 14))
@@ -79,28 +113,37 @@ struct HomeView: View {
                                     Text(pass.demo ? "ДЕМО • не билет" : pass.kind.rawValue).font(.caption).opacity(0.85)
                                 }
                                 Spacer()
-                                Image(systemName: "qrcode").font(.title2)
+                                Image(systemName: pass.favorite == true ? "star.fill" : "qrcode").font(.title2)
                             }.padding(18).foregroundStyle(.white).background(pass.kind.color.gradient, in: RoundedRectangle(cornerRadius: 22))
                         }.buttonStyle(.plain)
-                        .contextMenu { Button("Удалить", role: .destructive) { commit(passes.filter { $0.id != pass.id }) } }
+                        .contextMenu {
+                            Button(pass.favorite == true ? "Убрать из избранного" : "В избранное") {
+                                var updated = pass; updated.favorite = pass.favorite != true; replacePass(updated)
+                            }
+                            Button("Редактировать") { editing = pass }
+                            Button("Удалить", role: .destructive) { commit(passes.filter { $0.id != pass.id }) }
+                        }
                     }
                     Button { showAdd = true } label: {
                         Label("Добавить QR-пропуск", systemImage: "plus.circle.fill").frame(maxWidth: .infinity).padding(8)
                     }.buttonStyle(.borderedProminent).disabled(!ready)
                     Text(watchSync.status).font(.footnote).foregroundStyle(.secondary)
-                    Button { watchSync.publish(passes) } label: { Label("Синхронизировать часы", systemImage: "applewatch") }.disabled(!ready)
+                    Button { watchSync.publish(ordered) } label: { Label("Синхронизировать часы", systemImage: "applewatch") }.disabled(!ready)
                     NavigationLink { BLEView() } label: { Label("Bluetooth", systemImage: "antenna.radiowaves.left.and.right") }
                     NavigationLink { NFCView() } label: { Label("NFC", systemImage: "wave.3.right.circle") }
-                    Text("Версия 0.2 • QR, синхронизация часов, поиск BLE. Протоколы замков не настроены.").font(.footnote).foregroundStyle(.secondary)
+                    Text("QR • избранное, редактирование, подсказки по месту, синхронизация часов.").font(.footnote).foregroundStyle(.secondary)
                 }.padding()
             }.navigationTitle("OneKey")
+            .searchable(text: $search, prompt: "Найти пропуск")
             .sheet(isPresented: $showAdd) { AddPassView { pass in commit(passes + [pass]) } }
+            .sheet(item: $editing) { pass in AddPassView(existing: pass) { replacePass($0) } }
             .fullScreenCover(item: $selected) { QRScreen(pass: $0) }
-            .task { guard !ready else { return }; do { passes = try Vault.load(); ready = true; watchSync.publish(passes) } catch { errorMessage = "Не удалось открыть хранилище. Перезапустите приложение." } }
+            .task { guard !ready else { return }; do { passes = try Vault.load(); ready = true; watchSync.publish(ordered); if passes.contains(where: { $0.latitude != nil }) { locator.refreshIfAuthorized() } } catch { errorMessage = "Не удалось открыть хранилище. Перезапустите приложение." } }
             .alert("OneKey", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) { Button("OK") { errorMessage = nil } } message: { Text(errorMessage ?? "") }
         }
     }
-    private func commit(_ newPasses: [QRPass]) { do { try Vault.save(newPasses); passes = newPasses; watchSync.publish(newPasses) } catch { errorMessage = "Не удалось сохранить изменения." } }
+    private func replacePass(_ pass: QRPass) { commit(passes.map { $0.id == pass.id ? pass : $0 }) }
+    private func commit(_ newPasses: [QRPass]) { do { try Vault.save(newPasses); passes = newPasses; watchSync.publish(ordered) } catch { errorMessage = "Не удалось сохранить изменения." } }
 }
 
 struct AddPassView: View {
@@ -111,7 +154,26 @@ struct AddPassView: View {
     @State private var scanner = false
     @State private var photo: PhotosPickerItem?
     @State private var message: String?
+    @StateObject private var locator = PassLocator()
+    @State private var latitude: Double?
+    @State private var longitude: Double?
+    let existing: QRPass?
     let onSave: (QRPass) -> Void
+    init(existing: QRPass? = nil, onSave: @escaping (QRPass) -> Void) {
+        self.existing = existing
+        self.onSave = onSave
+        _title = State(initialValue: existing?.title ?? "")
+        _kind = State(initialValue: existing?.kind ?? .access)
+        _payload = State(initialValue: existing?.payload ?? "")
+        _latitude = State(initialValue: existing?.latitude)
+        _longitude = State(initialValue: existing?.longitude)
+    }
+    private func save() {
+        var pass = existing ?? QRPass(title: title, kind: kind, payload: payload)
+        pass.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        pass.kind = kind; pass.payload = payload; pass.latitude = latitude; pass.longitude = longitude
+        onSave(pass); dismiss()
+    }
     var body: some View {
         NavigationStack {
             Form {
@@ -124,12 +186,23 @@ struct AddPassView: View {
                     PhotosPicker(selection: $photo, matching: .images) { Label("Импортировать из фото", systemImage: "photo") }
                     TextField("Содержимое QR (вручную)", text: $payload, axis: .vertical).textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
+                Section("Местоположение (необязательно)") {
+                    if latitude != nil { Label("Место сохранено", systemImage: "location.fill") }
+                    Button("Привязать к текущему месту") { locator.request() }.disabled(locator.busy)
+                    if latitude != nil { Button("Удалить привязку", role: .destructive) { latitude = nil; longitude = nil } }
+                    if !locator.status.isEmpty { Text(locator.status).font(.caption) }
+                    Text("OneKey предлагает ближайший QR при открытии приложения или ручном поиске. Координаты хранятся локально.").font(.caption).foregroundStyle(.secondary)
+                }
                 Section { Text("Добавляйте только собственные разрешённые статические QR-пропуска. Динамические билеты могут истекать; приложение не выпускает билеты и не проводит оплату.").font(.footnote).foregroundStyle(.secondary) }
             }
-            .navigationTitle("Новый пропуск")
+            .navigationTitle(existing == nil ? "Новый пропуск" : "Редактировать пропуск")
+            .onReceive(locator.$location) { place in
+                guard let place, place.horizontalAccuracy >= 0, place.horizontalAccuracy <= 150 else { return }
+                latitude = place.coordinate.latitude; longitude = place.coordinate.longitude
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Сохранить") { onSave(QRPass(title: title.trimmingCharacters(in: .whitespacesAndNewlines), kind: kind, payload: payload)); dismiss() }.disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || payload.isEmpty || payload.utf8.count > 2000 || QRRenderer.make(payload) == nil) }
+                ToolbarItem(placement: .confirmationAction) { Button("Сохранить") { save() }.disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || payload.isEmpty || payload.utf8.count > 2000 || QRRenderer.make(payload) == nil) }
             }
             .sheet(isPresented: $scanner) {
                 NavigationStack {
@@ -204,7 +277,10 @@ enum QRRenderer {
         filter.message = Data(text.utf8)
         filter.correctionLevel = "M"
         guard let raw = filter.outputImage else { return nil }
-        let scaled = raw.transformed(by: CGAffineTransform(scaleX: 12, y: 12))
+        let border: CGFloat = 4
+        let extent = raw.extent.insetBy(dx: -border, dy: -border)
+        let padded = raw.composited(over: CIImage(color: .white).cropped(to: extent))
+        let scaled = padded.transformed(by: CGAffineTransform(scaleX: 12, y: 12))
         guard let cg = context.createCGImage(scaled, from: scaled.extent) else { return nil }
         return UIImage(cgImage: cg)
     }
@@ -212,6 +288,7 @@ enum QRRenderer {
 struct QRScreen: View {
     @Environment(\.dismiss) private var dismiss
     let pass: QRPass
+    @State private var previousBrightness: CGFloat?
     var body: some View {
         NavigationStack {
             VStack(spacing: 24) {
@@ -222,7 +299,55 @@ struct QRScreen: View {
                 } else { Text("Не удалось построить QR-код.") }
             }.padding().frame(maxWidth: .infinity, maxHeight: .infinity)
                 .navigationTitle("QR-пропуск").navigationBarTitleDisplayMode(.inline)
+                .onAppear { previousBrightness = UIScreen.main.brightness; UIScreen.main.brightness = 1 }
+                .onDisappear { if let previousBrightness { UIScreen.main.brightness = previousBrightness } }
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } } }
         }
+    }
+}
+
+
+final class PassLocator: NSObject, ObservableObject, CLLocationManagerDelegate {
+    @Published private(set) var location: CLLocation?
+    @Published private(set) var status = ""
+    @Published private(set) var busy = false
+    private let manager = CLLocationManager()
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+    }
+    func request() {
+        location = nil
+        busy = true
+        status = "Определяю место…"
+        switch manager.authorizationStatus {
+        case .notDetermined: manager.requestWhenInUseAuthorization()
+        case .authorizedWhenInUse, .authorizedAlways: manager.requestLocation()
+        default: busy = false; status = "Разрешите геолокацию в настройках iPhone."
+        }
+    }
+    func refreshIfAuthorized() {
+        if [.authorizedAlways, .authorizedWhenInUse].contains(manager.authorizationStatus) { request() }
+    }
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard busy else { return }
+        switch manager.authorizationStatus {
+        case .authorizedWhenInUse, .authorizedAlways: manager.requestLocation()
+        case .denied, .restricted: busy = false; status = "Нет доступа к геолокации."
+        default: break
+        }
+    }
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        busy = false
+        guard let place = locations.last, place.horizontalAccuracy >= 0, place.horizontalAccuracy <= 150,
+              abs(place.timestamp.timeIntervalSinceNow) < 60 else {
+            status = "Место определено неточно. Попробуйте снова."; return
+        }
+        location = place
+        status = "Место определено."
+    }
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        busy = false; status = "Не удалось определить место. Попробуйте снова."
     }
 }
