@@ -1,0 +1,36 @@
+name: OneKey iOS IPA
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build unsigned app
+        run: |
+          set -euo pipefail
+          xcodebuild -project OneKey.xcodeproj -scheme OneKey \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/OneKeyBuild" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' build
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/OneKeyBuild/Build/Products/Release-iphoneos/OneKey.app"
+          test -f "$APP/OneKey"
+          mkdir -p "$RUNNER_TEMP/package/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/package/Payload/"
+          cd "$RUNNER_TEMP/package"
+          /usr/bin/zip -qry "$GITHUB_WORKSPACE/OneKey-unsigned.ipa" Payload
+          unzip -t "$GITHUB_WORKSPACE/OneKey-unsigned.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OneKey-unsigned
+          path: OneKey-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 3
