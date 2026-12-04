@@ -1,6 +1,9 @@
-name: OneKey iOS IPA
+name: OneKey iOS + Apple Watch IPA
 on:
   workflow_dispatch:
+  push:
+    branches: [watch-sync]
+    paths: ['.github/workflows/onekey-ios.yml']
 permissions:
   contents: read
 jobs:
@@ -13,7 +16,7 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -project OneKey.xcodeproj -scheme OneKey \
-            -configuration Release -sdk iphoneos \
+            -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/OneKeyBuild" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
@@ -23,14 +26,19 @@ jobs:
           set -euo pipefail
           APP="$RUNNER_TEMP/OneKeyBuild/Build/Products/Release-iphoneos/OneKey.app"
           test -f "$APP/OneKey"
+          WATCH_APP=$(find "$APP" -type d -name 'OneKeyWatch.app' -print -quit)
+          test -n "$WATCH_APP"
+          test -f "$WATCH_APP/OneKeyWatch"
+          /usr/libexec/PlistBuddy -c 'Print :WKCompanionAppBundleIdentifier' "$WATCH_APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$WATCH_APP/Info.plist"
           mkdir -p "$RUNNER_TEMP/package/Payload"
           cp -R "$APP" "$RUNNER_TEMP/package/Payload/"
           cd "$RUNNER_TEMP/package"
-          /usr/bin/zip -qry "$GITHUB_WORKSPACE/OneKey-unsigned.ipa" Payload
-          unzip -t "$GITHUB_WORKSPACE/OneKey-unsigned.ipa"
+          /usr/bin/zip -qry "$GITHUB_WORKSPACE/OneKey-Watch-unsigned.ipa" Payload
+          unzip -t "$GITHUB_WORKSPACE/OneKey-Watch-unsigned.ipa"
       - uses: actions/upload-artifact@v4
         with:
-          name: OneKey-unsigned
-          path: OneKey-unsigned.ipa
+          name: OneKey-Watch-unsigned
+          path: OneKey-Watch-unsigned.ipa
           if-no-files-found: error
           retention-days: 3
