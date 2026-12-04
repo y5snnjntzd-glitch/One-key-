@@ -1,0 +1,30 @@
+workflows:
+  onekey-ios-unsigned:
+    name: OneKey iOS unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Build for physical iPhone
+        script: |
+          set -euo pipefail
+          xcodebuild -project OneKey.xcodeproj -scheme OneKey \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$CM_BUILD_DIR/build/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' build
+      - name: Package unsigned IPA
+        script: |
+          set -euo pipefail
+          APP="$CM_BUILD_DIR/build/DerivedData/Build/Products/Release-iphoneos/OneKey.app"
+          test -f "$APP/OneKey"
+          mkdir -p "$CM_BUILD_DIR/build/package/Payload"
+          cp -R "$APP" "$CM_BUILD_DIR/build/package/Payload/"
+          cd "$CM_BUILD_DIR/build/package"
+          /usr/bin/zip -qry ../OneKey-unsigned.ipa Payload
+          unzip -t ../OneKey-unsigned.ipa
+    artifacts:
+      - build/OneKey-unsigned.ipa
+      - /tmp/xcodebuild_logs/*.log
