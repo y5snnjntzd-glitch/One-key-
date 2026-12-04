@@ -2,7 +2,7 @@ name: OneKey iOS + Apple Watch IPA
 on:
   workflow_dispatch:
   push:
-    branches: [watch-sync]
+    branches: [qr-polish]
     paths: ['.github/workflows/onekey-ios.yml']
 permissions:
   contents: read
@@ -34,11 +34,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/package/Payload"
           cp -R "$APP" "$RUNNER_TEMP/package/Payload/"
           cd "$RUNNER_TEMP/package"
-          /usr/bin/zip -qry "$GITHUB_WORKSPACE/OneKey-Watch-unsigned.ipa" Payload
-          unzip -t "$GITHUB_WORKSPACE/OneKey-Watch-unsigned.ipa"
+          /usr/bin/zip -qry "$GITHUB_WORKSPACE/OneKey-QR-unsigned.ipa" Payload
+          unzip -t "$GITHUB_WORKSPACE/OneKey-QR-unsigned.ipa"
       - uses: actions/upload-artifact@v4
         with:
-          name: OneKey-Watch-unsigned
-          path: OneKey-Watch-unsigned.ipa
+          name: OneKey-QR-unsigned
+          path: OneKey-QR-unsigned.ipa
           if-no-files-found: error
           retention-days: 3
