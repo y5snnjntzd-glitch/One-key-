@@ -1,29 +1,53 @@
-# OneKey 0.1 — прототип для iPhone
+# OneKey
 
-Локальное приложение для хранения и отображения собственных разрешённых статических QR-пропусков. Не является транспортной картой или системой оплаты.
+**A local-first iOS app for storing and displaying your own static QR passes.**
 
-## Запуск на Mac
-1. Установите Xcode из Mac App Store и откройте его хотя бы один раз.
-2. Распакуйте архив. Откройте `OneKey.xcodeproj` двойным нажатием.
-3. Для первого запуска выберите симулятор iPhone и нажмите ▶ (Cmd+R). Импорт фото и камера зависят от возможностей устройства; ручной ввод доступен в симуляторе.
-4. Для запуска на своём iPhone подключите его кабелем, подтвердите доверие компьютеру. В Xcode → Settings → Accounts добавьте Apple Account. В проекте выберите OneKey → Signing & Capabilities → Team и свой Personal Team. При конфликте Bundle Identifier задайте свой уникальный идентификатор, например com.<ваш-псевдоним>.onekey.
-5. Выберите iPhone как устройство запуска. При необходимости включите Developer Mode в Настройки → Конфиденциальность и безопасность на iPhone и подтвердите перезапуск. Нажмите ▶. Бесплатная персональная подпись обычно ограничена по сроку действия; Xcode может попросить пересобрать приложение.
+OneKey is an early-stage SwiftUI prototype. It helps keep permitted static QR codes in one place and display them when needed.
 
-## Проверка
-- Откройте тестовый пропуск. Он не является билетом и не открывает двери.
-- Создайте пропуск с произвольным тестовым текстом, например `HELLO-ONEKEY`. Проверьте QR другой камерой.
-- Добавьте собственный статический QR из фотографии или камеры; проверьте сохранение после закрытия приложения.
-- Удаление: удерживайте карточку и выберите «Удалить».
+> OneKey does not issue tickets, process payments, emulate transit cards, unlock doors, or support dynamic/rotating QR tickets.
 
-## Ограничения
-- Требуется iOS 17 или новее и совместимая с вашим телефоном версия Xcode.
-- Только статические текстовые QR-коды. Данные QR хранятся локально в Keychain. Нет учётных записей, оплаты, сетевых запросов, Bluetooth, интеграций с «Тройкой», домофонами и Apple Watch. Динамические QR-билеты могут истекать; приложение не обновляет их и не выпускает новые билеты.
-- Исходники проверены синтаксическим парсером Swift, но сборка и запуск на iOS не проверены: в среде создания нет Xcode и iOS SDK. При ошибке сборки пришлите первую красную ошибку Xcode.
+## Features
 
-## Облачная сборка с iPhone (Codemagic)
-1. Распакуйте архив и импортируйте содержимое в Git-репозиторий: `codemagic.yaml`, `OneKey.xcodeproj`, `OneKey/` и README должны находиться в корне репозитория. Не загружайте только ZIP.
-2. Войдите в https://codemagic.io/ и подключите репозиторий. Выберите конфигурацию `codemagic.yaml` и workflow `OneKey iOS unsigned IPA`.
-3. Запустите сборку. При успехе скачайте `OneKey-unsigned.ipa` из артефактов.
-4. Подпишите IPA в доверенном приложении для подписи на iPhone своим действующим сертификатом и подходящим provisioning profile. Профиль должен разрешать установку на ваше устройство и идентификатор приложения; при необходимости приложение для подписи изменит bundle ID. Без подписи IPA не устанавливается. Не передавайте сертификат, закрытый ключ и пароль в чат или в репозиторий.
+- Store multiple QR passes with a title and category.
+- Scan QR codes with the device camera.
+- Import a QR code from a photo using Apple's Vision framework.
+- Enter QR payloads manually.
+- Generate and display QR codes.
+- Store pass data locally in the iOS Keychain.
+- No account, backend, analytics SDK, or third-party network service.
 
-Конфигурация проверена на структуру, но облачная сборка не запускалась: нужен подключённый Git-репозиторий и аккаунт Codemagic. Поддержка конкретного сертификата не проверена.
+## Requirements
+
+- iOS 17 or later.
+- Xcode 16 or a compatible newer release.
+- An iPhone for camera-based scanning and device testing.
+
+## Build and run
+
+1. Clone this repository.
+2. Open `OneKey.xcodeproj` in Xcode.
+3. Select the `OneKey` scheme and an iPhone simulator or connected iPhone.
+4. Configure your Apple development team under **Signing & Capabilities** when running on a physical device.
+5. Build and run with **Product → Run** (or `Cmd+R`).
+
+The project includes a GitHub Actions workflow and a Codemagic configuration for unsigned iOS builds. An unsigned IPA is not installable until it is signed with an appropriate certificate and provisioning profile.
+
+## Privacy and data handling
+
+Pass records are serialized locally and stored in the iOS Keychain using the `OneKey.local` service. The app currently has no user accounts or application backend and does not intentionally transmit pass contents over the network.
+
+Only add QR codes that you own or are authorized to store and use. Some ticketing systems use expiring or rotating codes; OneKey does not refresh or validate those codes.
+
+## Current limitations
+
+OneKey is an early prototype. It currently supports static QR payloads only. Transit-card emulation, NFC, Bluetooth, access-control integrations, Apple Watch, ticket issuing, and payments are not implemented.
+
+The repository's CI configuration is provided for build automation, but successful builds on hosted runners and installation on physical devices should be verified before treating the app as production-ready.
+
+## Contributing
+
+Issues and pull requests are welcome. Please include clear reproduction steps for bugs and describe the device/iOS version involved. Do not include private QR codes, credentials, signing certificates, or personal data in issues.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
